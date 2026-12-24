@@ -1,5 +1,5 @@
 /* @jsx h */
-import type { EngineInterface, Register } from 'claude-code'
+import type { EngineInterface, ImageSource, Register } from 'claude-code'
 import type { Browser } from './browser'
 import { MAX_IMAGE_CELLS } from './surface.tsx'
 import { normalizeUrl } from './urls.ts'
@@ -26,6 +26,7 @@ const REQUIRED_CAPABILITIES = ['embedding', 'image-frames']
 const WATCH_RETRY_MS = 250
 const DENIED_REDRAW_MS = 500
 const DENIALS_BEFORE_LOGGING = 3
+const ENCODE_FAILURES_BEFORE_LOGGING = 3
 
 
 const state = {
@@ -36,6 +37,7 @@ const state = {
   region: null as { cols: number; rows: number } | null,
   last: null as BridgeState | null,
   frame: null as Frame | null,
+  source: null as ImageSource | null,
   mounted: null as { cols: number; rows: number } | null,
   watcher: 0,
   // a hack to programatically trigger agent input focus
@@ -97,7 +99,7 @@ async function startBridge($: EngineInterface): Promise<{ ok: true } | { ok: fal
   }
   state.port = report.port
   state.token = report.token
-  void watchBridge($)
+  void watchBridge($).catch(err => $.ui.log(`terminal-browser: stopped following the browser: ${err}`))
   return { ok: true }
 }
 
@@ -127,8 +129,16 @@ async function fetchState($: EngineInterface, version: number): Promise<BridgeSt
 }
 
 
-function imageSource(frame: Frame) {
+function sharedMemorySource(frame: Frame): ImageSource {
   return { shm: frame.shm, format: frame.format, width: frame.width, height: frame.height, generation: frame.generation }
+}
+
+async function framePng($: EngineInterface, frame: Frame): Promise<string> {
+  const script = `${$.plugin.root}/scripts/frame-to-png.py`
+  const size = [String(frame.width), String(frame.height)]
+  const { exitCode, stdout, stderr } = await $.process.run(['python3', script, frame.shm, frame.format, ...size])
+  if (exitCode !== 0) throw new Error(stderr.trim() || `python3 exited with ${exitCode}`)
+  return stdout
 }
 
 function imageGrid(frame: Frame, cols: number, rows: number) {
@@ -148,9 +158,12 @@ function fitsMounted(frame: Frame): boolean {
 async function watchBridge($: EngineInterface): Promise<void> {
   const watcher = ++state.watcher
   const live = () => state.watcher === watcher && state.port !== null
+  // A Windows terminal cannot open shared memory that lives inside WSL, so it needs the picture itself.
+  const sendsPictures = (await $.session.info()).platform === 'wsl'
   let version = -1
   let denials = 0
   let lastDeniedRedraw = 0
+  let encodeFailures = 0
   while (live()) {
     const fresh = await fetchState($, version)
     if (!live()) return
@@ -164,7 +177,10 @@ async function watchBridge($: EngineInterface): Promise<void> {
     if (fresh.inbox > 0) await deliverAgentText($)
     if (!state.open) continue
     const pictureGone = fresh.frame === null && state.frame !== null
-    if (pictureGone) state.frame = null
+    if (pictureGone) {
+      state.frame = null
+      state.source = null
+    }
     const paneChanged =
       !previous
       || pictureGone
@@ -177,12 +193,24 @@ async function watchBridge($: EngineInterface): Promise<void> {
     }
     const frame = fresh.frame
     if (!frame || frame.generation === state.frame?.generation) continue
+    let source: ImageSource
+    try {
+      source = sendsPictures ? { png: await framePng($, frame) } : sharedMemorySource(frame)
+    } catch (err) {
+      encodeFailures += 1
+      if (encodeFailures === ENCODE_FAILURES_BEFORE_LOGGING) $.ui.log(`terminal-browser: could not read a frame: ${err}`)
+      continue
+    }
+    encodeFailures = 0
+    if (!live()) return
+    if (!state.open) continue
     state.frame = frame
+    state.source = source
     if (!fitsMounted(frame)) {
       $.ui.invalidate('ui.render')
       continue
     }
-    const result = await $.ui.blit({ requestId: PANE, key: IMAGE_KEY, source: imageSource(frame) })
+    const result = await $.ui.blit({ requestId: PANE, key: IMAGE_KEY, source })
     if (!result.deny) {
       denials = 0
       continue
@@ -226,6 +254,7 @@ async function browserClosed($: EngineInterface): Promise<void> {
   state.pendingUrl = null
   state.region = null
   state.frame = null
+  state.source = null
   state.mounted = null
   await post($, '/browser/close', {})
 }
@@ -321,13 +350,13 @@ export const register: Register = (on, options) => {
     const { Box, Client, Image } = await $.ui.resolve(e)
     const rows = e.props.scroll.bodyRows > 0 ? e.props.scroll.bodyRows : Math.max(8, (e.viewport?.rows ?? 30) - 8)
     const cols = Math.max(1, e.props.bodyColumns > 0 ? e.props.bodyColumns : (e.viewport?.columns ?? 80))
-    const frame = state.frame
+    const { frame, source } = state
     const grid = frame ? imageGrid(frame, cols, rows) : null
     state.mounted = grid
     return (
       <Box flexDirection="column" width={cols} height={rows}>
-        {frame && grid ? (
-          <Image key={IMAGE_KEY} source={imageSource(frame)} columns={grid.cols} rows={grid.rows} alt={IMAGE_ALT} />
+        {source && grid ? (
+          <Image key={IMAGE_KEY} source={source} columns={grid.cols} rows={grid.rows} alt={IMAGE_ALT} />
         ) : null}
         <Box position="absolute" top={0} left={0} width={cols} height={rows}>
           <Client key={viewKey()} module="./surface.tsx" width={cols} height={rows} />

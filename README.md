@@ -6,7 +6,7 @@ Great for web apps (ERP, dashboards, anything with a UI): Claude starts your pro
 
 Fork of [zenbu-labs/terminal-browser](https://github.com/zenbu-labs/terminal-browser). The only change: Claude's browser tool is on by default.
 
-## Setup (one prompt)
+## Setup on macOS and Linux (one prompt)
 
 1. Install the browser:
    ```bash
@@ -31,6 +31,28 @@ Fork of [zenbu-labs/terminal-browser](https://github.com/zenbu-labs/terminal-bro
 
 From now on, in any web project Claude opens the browser by itself.
 
+## Setup on Windows
+
+Everything runs inside WSL 2, and you need [Noctty](https://github.com/amanthanvi/noctty) as the terminal. **The default Windows Terminal does not work**, and neither do the PowerShell and cmd windows: they cannot draw the pictures the browser is made of. You can keep Windows Terminal as your default and open Noctty only for Claude.
+
+1. Open PowerShell as administrator and run:
+   ```powershell
+   irm https://raw.githubusercontent.com/RandomKid24/claude-terminal-browser-edit/main/scripts/install-windows.ps1 | iex
+   ```
+   It installs Noctty and Ubuntu, then the browser, Claude Code and this plugin inside Ubuntu. If Ubuntu is new, it stops and asks you to restart and create your username. Do that, then run the same command again.
+2. Open **Noctty**, pick **Ubuntu** in its shell picker, and run `claude`.
+3. Type `/browser` to check that the pane opens.
+
+Already have Ubuntu and Noctty? Run only this inside Ubuntu:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/RandomKid24/claude-terminal-browser-edit/main/scripts/install-wsl.sh | bash
+```
+
+If the pane stays blank, run `wsl --update` and then `wsl --shutdown` in PowerShell, and try again. The browser needs the display that current WSL versions include.
+
+> Windows support is new. The Ubuntu part is tested on Linux, but the whole setup has not been tried on a real Windows PC yet.
+
 ## Try it
 
 Ask Claude: `open example.com and tell me the heading`
@@ -46,7 +68,7 @@ In `~/.claude/settings.json`:
 ## Good to know
 
 - Only web pages open in the browser. Editing a file does not open anything.
-- Works in terminals that support the kitty graphics protocol: Ghostty, kitty, cmux, supacode.
+- Works in terminals that support the kitty graphics protocol: Ghostty, kitty, cmux, supacode, and Noctty on Windows.
 - Claude decides when to open it. If it forgets, say "show it in the browser".
 
 ## More

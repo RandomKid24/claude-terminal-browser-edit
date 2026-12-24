@@ -16,6 +16,8 @@ Install terminal-browser
 curl -fsSL https://terminal-browser.sh/install | bash # or brew install terminal-browser
 ```
 
+On Windows, use the [Windows setup](../README.md#setup-on-windows) instead of the steps below.
+
 Ensure you are on the latest version of claude code
 ```
 claude update
@@ -122,6 +124,9 @@ If your terminal does not support the required features, trying to open the brow
 In addition any terminals that are built on libghostty will support this feature, some examples are:
 - [cmux](https://cmux.com/)
 - [supacode](https://supacode.sh/)
+- [Noctty](https://github.com/amanthanvi/noctty) (Windows, with claude code running inside WSL)
+
+The default Windows Terminal does not support the kitty graphics protocol, so the browser cannot be shown in it.
 
 You can find more libghostty based terminals here: [awesome-libghostty](https://github.com/Uzaaft/awesome-libghostty)
 
